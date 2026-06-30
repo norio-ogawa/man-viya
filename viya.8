@@ -1,0 +1,163 @@
+.TH "VIYA" 8 "2 May 2024" "viya" "SAS Viya Platform Operations: Servers and Services"
+.SH NAME
+Commands commonly used by SAS Viya system administrators.
+.SH PROFILE
+.PP
+sas-viya profile init --colors-enabled --output json --sas-endpoint  https://example.viya.com
+.RS 4
+Initialize the default profile.
+.RE
+.PP
+sas-viya -k auth login -u sasadm -p password
+.RS 4
+Log on to the SAS Viya CLI using a SAS administrator user ID.
+.RE
+.PP
+sas-viya profile show
+.RS 4
+Shows the current option values.
+.RE
+.PP
+export ACCESS_TOKEN=$(cat ~/.sas/credentials.json | jq -r '.Default."access-token"')
+.br
+export URL=$(jq -r ' .Default."sas-endpoint"' ~/.sas/config.json)
+.RS 4
+Set the token and URL saved in the CLI to environment variables.
+.RE
+.SH NAMESPACE
+.PP
+kubectl get ns
+.RS 4
+Get a list of namespaces.
+.RE
+.PP
+NS=$(kubectl get pod -A -lapp=sas-compute -o jsonpath='{ .items[].metadata.namespace }')
+.RS 4
+Set a variable to the name of the namespace where sas-compute is located.
+.RE
+.SH SERVICE
+.PP
+kubectl create job sas-start-all-`date +%s` --from cronjobs/sas-start-all -n $NS
+.RS 4
+Start a SAS Viya Platform Deployment.
+.RE
+.PP
+kubectl create job sas-stop-all-`date +%s` --from cronjobs/sas-stop-all -n $NS
+.RS 4
+Stop a SAS Viya Platform Deployment.
+.RE
+.SH POD
+.PP
+kubectl get pod -A
+.RS 4
+Get a list of all namespace pods.
+.RE
+.PP
+kubectl get pod $POD -n $NS -o yaml
+.RS 4
+Output Pod definition in YAML format, specifying name and namespace.
+.RE
+.PP
+POD=$(kubectl get pod  -n $NS --selector=app=sas-logon-app -o jsonpath='{.items[].metadata.name}')
+.br
+kubectl -n $NS cp ${POD}:security/trustedcerts.pem /tmp/trustedcerts.pem
+.RS 4
+Copy the trustedcerts.pem file from the pod to the local machine.
+.RE
+.PP
+kubectl -n $NS delete pods -l app.kubernetes.io/managed-by=sas-cas-operator
+.RS 4
+Restart pods managed under the label sas-cas-operator.
+.RE
+.PP
+NODE=$(kubectl get node  --selector "workload.sas.com/class=compute" -o jsonpath='{.items[].metadata.name}')
+.br
+kubectl debug node/${NODE} -it --image=mcr.microsoft.com/cbl-mariner/busybox:2.0
+.RS 4
+Obtain the name of the Compute node and run BusyBox on the node to log in.
+.RE
+.SH COMPUTE
+.PP
+kubectl -n $NS exec -it $POD -c sas-programming-environment -- bash
+.RS 4
+Connect to the container by specifying the SAS Compute Server pod name and namespace.
+.RE
+.PP
+sas-viya -k compute sessions list | awk '$3~/running/ {print $2}' | xargs sas-viya -k compute sessions delete -y --id
+.RS 4
+Delete all sessions whose status is Running.
+.RE
+.SH CONFIGMAP
+.PP
+kubectl get cm -A
+.RS 4
+Get a list of ConfigMaps in all namespaces.
+.RE
+.PP
+kubectl -n $NS get cm $cm -o yaml
+.RS 4
+Output ConfigMap definition in YAML format, specifying name and namespace.
+.RE
+.SH CONSUL
+.PP
+kubectl -n $NS exec -it sas-rabbitmq-server-0 -- sas-bootstrap-config kv read --recurse config
+.RS 4
+Connect to the RabbitMQ pod to get a list of consul key-values.
+.RE
+.SH READINESS
+.PP
+kubectl wait -n $NS --for=condition=ready pod --selector="app.kubernetes.io/name=sas-readiness" --timeout=3600s
+.RS 4
+Verify that the Viya service is running properly.
+.RE
+.PP
+time kubectl -n $NS wait --for=condition=ready pod --selector='app.kubernetes.io/name=sas-readiness' --timeout=3600s
+.RS 4
+Time the Viya service to work properly.
+.RE
+.PP
+kubectl logs -n $NS --selector="app.kubernetes.io/name=sas-readiness"
+.RS 4
+View logs of sas-readiness pod.
+.RE
+.PP
+kubectl logs -n $NS --selector="app.kubernetes.io/name=sas-readiness" | tail -n1 |  jq
+.RS 4
+View the latest log of sas-readiness pod.
+.RE
+.SH NODE
+.PP
+kubectl get nodes -o custom-columns=NAME:.metadata.name,CPU:.status.capacity.cpu,MEMORY:.status.capacity.memory,\\
+.br
+MAX_PODS:.status.capacity.pods,TaintKey:.spec.taints[*].key,TaintValue:.spec.taints[*].value
+.RS 4
+List information such as CPU, memory and maximum number of pods for the node.
+.RE
+.SH SETTINGS
+.PP
+sas-viya -k configuration download > /tmp/$(date +%Y%m%d.%H%M).config.json
+.RS 4
+Save all information on the configuration in JSON format.
+.RE
+.PP
+DEPLOY=$(find ~ -name site.yaml -exec dirname {} \\;)
+.br
+get-k8s-info.sh -c CS1234567 -n $NS -p $DEPLOY -l 'sas.com/deployment=sas-viya' -d 'postgres' -o /tmp
+.RS 4
+Get Kubernetes information by specifying the deploy directory and track number.
+.RE
+.PP
+python3 viya-ark.py download-pod-logs --namespace $NS --tail 1000 --output-dir="/tmp/"
+.RS 4
+Collects recent log activity for some or all SAS component pods deployed in a Kubernetes cluster.
+.RE
+.SH MISC
+.PP
+man viya | col -bfx
+.RS 4
+Convert MAN pages to text.
+.RE
+.SH SEE ALSO
+man-pages(7)
+.SH AUTHOR
+Original Manpage by Norio Ogawa <norio.ogawa@sas.com>
